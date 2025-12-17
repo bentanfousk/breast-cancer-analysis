@@ -1,0 +1,13 @@
+numpy
+pandas
+scikit-learn
+xgboost
+joblib
+flake8
+black
+pylint
+bandit
+pytest
+mlflow
+fastapi
+uvicorn

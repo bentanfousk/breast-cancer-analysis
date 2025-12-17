@@ -1,0 +1,45 @@
+# =========================
+# Python
+# =========================
+__pycache__/
+*.py[cod]
+
+# =========================
+# Virtual environments
+# =========================
+Mlops/venv/
+.env/
+.env.*
+
+# =========================
+# Jupyter
+# =========================
+.ipynb_checkpoints/
+
+# =========================
+# MLOps artifacts & models
+# =========================
+Mlops/artifacts/
+Mlops/*.joblib
+Mlops/*.pkl
+Mlops/*.h5
+Mlops/*.onnx
+
+# =========================
+# MLOps data (do NOT version)
+# =========================
+Mlops/data.csv
+Mlops/*.csv
+
+# =========================
+# Logs
+# =========================
+*.log
+
+# =========================
+# OS / IDE
+# =========================
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
