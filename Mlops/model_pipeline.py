@@ -191,6 +191,7 @@ def prepare_data(
 ):
     
     PREPROCESSOR_PATH = os.path.join(ARTIFACT_DIR, "preprocessor.joblib")
+    FEATURES_PATH = os.path.join(ARTIFACT_DIR, "features.joblib")
 
     df = pd.read_csv(csv_path)
 
@@ -222,6 +223,7 @@ def prepare_data(
         joblib.dump(y_train, Y_TRAIN_PATH)
         joblib.dump(y_test, Y_TEST_PATH)
         joblib.dump(preprocessor, PREPROCESSOR_PATH)
+        joblib.dump(list(num_df.columns), FEATURES_PATH)
 
     return splits, y_train, y_test
 

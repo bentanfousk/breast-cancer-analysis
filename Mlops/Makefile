@@ -142,3 +142,14 @@ stop-mlflow:
 	@echo "Stopping MLflow server..."
 	docker stop mlflow-server || true
 	docker rm mlflow-server || true
+
+# =========================
+# Docker
+# =========================
+docker-build:
+	@echo "Building Docker image..."
+	docker build --no-cache -t breast-cancer-api .
+
+docker-run:
+	@echo "Running Docker container..."
+	docker run -p 8000:8000 breast-cancer-api
