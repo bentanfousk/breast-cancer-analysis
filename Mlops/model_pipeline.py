@@ -2,20 +2,17 @@ import os
 import joblib
 import numpy as np
 import pandas as pd
+import mlflow
+import mlflow.sklearn
 
 from sklearn.model_selection import train_test_split
 from sklearn.preprocessing import (
     RobustScaler,
-    FunctionTransformer
+    FunctionTransformer,
 )
 from sklearn.compose import ColumnTransformer
-
 from sklearn.svm import LinearSVC
-from sklearn.model_selection import StratifiedKFold, GridSearchCV, cross_validate, cross_val_predict
-from sklearn.metrics import recall_score, make_scorer, f1_score
-import numpy as np
 from xgboost import XGBClassifier
-
 
 from sklearn.metrics import (
     accuracy_score,
@@ -32,7 +29,9 @@ Y_TRAIN_PATH = os.path.join(ARTIFACT_DIR, "y_train.joblib")
 Y_TEST_PATH = os.path.join(ARTIFACT_DIR, "y_test.joblib")
 
 
-# preprocessing
+# =========================
+# Préprocessing
+# =========================
 
 def drop_highly_correlated_features(num_df, threshold=0.92):
     """
@@ -68,9 +67,9 @@ def compute_skewness_groups(df, very_high_thr=2.0, high_thr=1.0):
     ].tolist()
 
     strong = skew_df.loc[
-        (skew_df["skewness"].abs() > high_thr) &
-        (skew_df["skewness"].abs() <= very_high_thr),
-        "feature"
+        (skew_df["skewness"].abs() > high_thr)
+        & (skew_df["skewness"].abs() <= very_high_thr),
+        "feature",
     ].tolist()
 
     mild = skew_df.loc[
@@ -80,7 +79,7 @@ def compute_skewness_groups(df, very_high_thr=2.0, high_thr=1.0):
     groups = {
         "very_high": very_high,
         "strong": strong,
-        "mild": mild
+        "mild": mild,
     }
 
     return skew_df, groups
@@ -92,8 +91,7 @@ def build_log1p_preprocessor(skewness_groups):
     to very high + strong skewed features.
     """
     log1p_features = (
-        skewness_groups["very_high"] +
-        skewness_groups["strong"]
+        skewness_groups["very_high"] + skewness_groups["strong"]
     )
 
     log1p_transformer = FunctionTransformer(
@@ -104,10 +102,11 @@ def build_log1p_preprocessor(skewness_groups):
         transformers=[
             ("log1p", log1p_transformer, log1p_features)
         ],
-        remainder="passthrough"
+        remainder="passthrough",
     )
 
     return preprocessor, log1p_features
+
 
 def make_scaled_df(X, scaler):
     """
@@ -118,8 +117,9 @@ def make_scaled_df(X, scaler):
     return pd.DataFrame(
         X_scaled,
         index=X.index,
-        columns=X.columns
+        columns=X.columns,
     )
+
 
 def build_feature_sets_for_models(X_prepared, models=("xgb", "svm")):
     """
@@ -135,6 +135,7 @@ def build_feature_sets_for_models(X_prepared, models=("xgb", "svm")):
 
     return X_sets
 
+
 def create_binary_target(df, target_col="diagnosis"):
     """
     Creates binary target: 1 = Malignant, 0 = Benign.
@@ -146,7 +147,7 @@ def train_test_split_with_indices(
     X_base,
     y,
     test_size=0.3,
-    random_state=42
+    random_state=42,
 ):
     """
     Performs stratified train-test split and
@@ -157,14 +158,14 @@ def train_test_split_with_indices(
         y,
         test_size=test_size,
         stratify=y,
-        random_state=random_state
+        random_state=random_state,
     )
 
     return (
         X_train.index,
         X_test.index,
         y_train,
-        y_test
+        y_test,
     )
 
 
@@ -177,7 +178,7 @@ def build_train_test_sets(X_sets, train_idx, test_idx):
     for key, X in X_sets.items():
         splits[key] = {
             "X_train": X.loc[train_idx],
-            "X_test": X.loc[test_idx]
+            "X_test": X.loc[test_idx],
         }
 
     return splits
@@ -189,7 +190,6 @@ def prepare_data(
     corr_threshold=0.92,
     save=True,
 ):
-    
     PREPROCESSOR_PATH = os.path.join(ARTIFACT_DIR, "preprocessor.joblib")
     FEATURES_PATH = os.path.join(ARTIFACT_DIR, "features.joblib")
 
@@ -199,22 +199,27 @@ def prepare_data(
     if "Unnamed: 32" in df.columns:
         df = df.drop(columns=["Unnamed: 32"])
 
+    # ⚠ ici id est encore gardé ; à retirer plus tard si besoin
     num_df = df.drop(columns=["diagnosis"])
     y = create_binary_target(df)
 
-    num_df, _ = drop_highly_correlated_features(num_df, threshold=corr_threshold)
+    num_df, _ = drop_highly_correlated_features(
+        num_df, threshold=corr_threshold
+    )
     _, skew_groups = compute_skewness_groups(num_df)
     preprocessor, _ = build_log1p_preprocessor(skew_groups)
 
     X_prepared = pd.DataFrame(
         preprocessor.fit_transform(num_df),
         index=num_df.index,
-        columns=num_df.columns
+        columns=num_df.columns,
     )
 
     X_sets = build_feature_sets_for_models(X_prepared, models=models)
 
-    train_idx, test_idx, y_train, y_test = train_test_split_with_indices(num_df, y)
+    train_idx, test_idx, y_train, y_test = train_test_split_with_indices(
+        num_df, y
+    )
     splits = build_train_test_sets(X_sets, train_idx, test_idx)
 
     if save:
@@ -226,7 +231,6 @@ def prepare_data(
         joblib.dump(list(num_df.columns), FEATURES_PATH)
 
     return splits, y_train, y_test
-
 
 
 def load_prepared_data(csv_path=None):
@@ -248,11 +252,15 @@ def load_prepared_data(csv_path=None):
 
     return splits, y_train, y_test
 
-# modeling
+
+# =========================
+# Modeling
+# =========================
 
 def save_model(model, filepath):
     os.makedirs(os.path.dirname(filepath) or ".", exist_ok=True)
     joblib.dump(model, filepath)
+
 
 def train_linear_svm(
     X_train,
@@ -275,6 +283,7 @@ def train_linear_svm(
 
     model.fit(X_train, y_train)
     return model
+
 
 def train_xgboost(
     X_train,
@@ -313,17 +322,75 @@ def train_xgboost(
     model.fit(X_train, y_train)
     return model
 
+
 def train(csv_path="data.csv"):
-    splits, y_train, _ = load_prepared_data(csv_path)
+    """
+    Entraîne les modèles SVM + XGBoost et loggue dans MLflow.
+    """
+    # Config MLflow (ajoute set_tracking_uri si tu utilises un serveur externe)
+    mlflow.set_experiment("breast_cancer_experiment")
 
-    svm_model = train_linear_svm(splits["robust"]["X_train"], y_train)
-    save_model(svm_model, "linear_svm.joblib")
+    splits, y_train, y_test = load_prepared_data(csv_path)
+    X_train_svm = splits["robust"]["X_train"]
+    X_train_xgb = splits["raw"]["X_train"]
+    X_test_svm = splits["robust"]["X_test"]
+    X_test_xgb = splits["raw"]["X_test"]
 
-    xgb_model = train_xgboost(splits["raw"]["X_train"], y_train)
-    save_model(xgb_model, "xgboost.joblib")
+    # Autolog pour scikit-learn + XGBoost
+    mlflow.sklearn.autolog(log_models=False)
 
-# evaluation
+    with mlflow.start_run(run_name="svm_xgb_final_models"):
+        # ---------- SVM ----------
+        svm_model = train_linear_svm(X_train_svm, y_train)
+        save_model(svm_model, "linear_svm.joblib")
 
+        svm_scores = svm_model.decision_function(X_test_svm)
+        svm_results, _ = evaluate_with_threshold(
+            y_true=y_test,
+            scores=svm_scores,
+            threshold=-0.03999239858199275,
+            auc_ok=False,
+        )
+
+        # log params & metrics SVM
+        mlflow.log_param("svm_C", 0.1)
+        mlflow.log_param("svm_class_weight", {0: 1, 1: 3})
+        for k, v in svm_results.items():
+            if v is not None:
+                mlflow.log_metric(f"svm_{k}", float(v))
+
+        mlflow.sklearn.log_model(
+            svm_model,
+            name="linear_svm",        # <- nom simple, sans slash
+        )
+
+        # ---------- XGBoost ----------
+        xgb_model = train_xgboost(X_train_xgb, y_train)
+        save_model(xgb_model, "xgboost.joblib")
+
+        xgb_probs = xgb_model.predict_proba(X_test_xgb)[:, 1]
+        xgb_results, _ = evaluate_with_threshold(
+            y_true=y_test,
+            scores=xgb_probs,
+            threshold=0.05,
+            auc_ok=True,
+        )
+
+        for k, v in xgb_results.items():
+            if v is not None:
+                mlflow.log_metric(f"xgb_{k}", float(v))
+
+        mlflow.sklearn.log_model(
+            xgb_model,
+            name="xgboost",           # <- idem ici
+        )
+
+
+
+
+# =========================
+# Évaluation
+# =========================
 
 def evaluate_with_threshold(
     y_true,
@@ -365,20 +432,20 @@ def evaluate_linear_svm(
     using a frozen decision threshold.
     """
     model = joblib.load(model_path)
-
     scores = model.decision_function(X_test)
 
     results, cm = evaluate_with_threshold(
         y_true=y_test,
         scores=scores,
         threshold=threshold,
-        auc_ok=False,   # Linear SVM has no probability ROC
+        auc_ok=False,  # Linear SVM has no probability ROC
     )
 
     results["model"] = "Linear SVM"
     results["threshold"] = threshold
 
     return results, cm
+
 
 def evaluate_xgboost(
     model_path,
@@ -391,7 +458,6 @@ def evaluate_xgboost(
     using a frozen probability threshold.
     """
     model = joblib.load(model_path)
-
     probs = model.predict_proba(X_test)[:, 1]
 
     results, cm = evaluate_with_threshold(
@@ -405,7 +471,6 @@ def evaluate_xgboost(
     results["threshold"] = threshold
 
     return results, cm
-
 
 
 def display_metrics(results_list):
@@ -441,8 +506,6 @@ def display_metrics(results_list):
     print(df.to_string(index=False))
 
 
-
-
 def evaluate():
     splits, _, y_test = load_prepared_data()
 
@@ -459,5 +522,4 @@ def evaluate():
     )
 
     return svm_results, xgb_results
-
 
